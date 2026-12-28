@@ -4,11 +4,13 @@
   var inside = !!(tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user));
   if (!inside) return;
   try { tg.ready(); tg.expand(); } catch (e) {}
-  try { tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); } catch (e) {}
+  var hub = /\/garden\/(index\.html)?$/.test(location.pathname);
+  var chrome = hub ? '#0b0b0c' : '#07060c';
+  try { tg.setHeaderColor(chrome); tg.setBackgroundColor(chrome); } catch (e) {}
   try { if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes(); } catch (e) {}
   var path = location.pathname;
   var back = null;
-  if (/\/garden\/(index\.html)?$/.test(path)) back = null;
+  if (hub) back = null;
   else if (path.indexOf('/garden/') !== -1) back = 'index.html';
   else back = 'garden/index.html';
   try {
