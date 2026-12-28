@@ -1,0 +1,1332 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070309">
+<title>для тебя:</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #060308;
+  }
+  body {
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #scene {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #060308;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #debug {
+    display: none;
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    z-index: 2;
+    max-width: calc(100vw - 20px);
+    padding: 4px 8px 5px;
+    border: 1px solid rgba(238, 186, 196, .16);
+    border-radius: 5px;
+    background: rgba(8, 3, 8, .64);
+    color: #e4bfc6;
+    font: 500 11px/1.35 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    letter-spacing: .01em;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  #debug.on { display: block; }
+  #error {
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    background: radial-gradient(ellipse at 50% 48%, #331021 0%, #10050c 55%, #060308 100%);
+    color: #e6b6c0;
+    font: 300 18px/1.55 "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+    text-align: center;
+  }
+  #error[hidden] { display: none; }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" role="img" aria-label="Процедурная светящаяся роза: лепестки из английских букв, золотая серединка из русских букв и заголовок «для тебя:». Она распускается, медленно поворачивается, рассыпается в пыль и снова появляется." aria-describedby="scene-help">
+  Ваш браузер не поддерживает Canvas.
+</canvas>
+<p id="scene-help" class="sr-only">Пробел — пауза, R — перезапуск. При включённом уменьшении движения показан неподвижный полный цветок.</p>
+<div id="debug" aria-hidden="true"></div>
+<div id="error" hidden>Для этой сцены нужен браузер с поддержкой WebGL2.</div>
+<script src="webapp/telegram-web-app.js"></script>
+<script src="webapp/telegram-init.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const BASE_W = 576, BASE_H = 1024;
+  const CX = 288, CY = 497;
+  const ROSE_SCALE = 180;
+  const ROSE_ASPECT = 1.05;
+  const CAM_D = 4.8;
+  const ELEV = 70 * Math.PI / 180;
+  const CAM_BACK_Y = Math.sin(ELEV), CAM_BACK_Z = Math.cos(ELEV);
+  const CAM_UP_Y = Math.cos(ELEV), CAM_UP_Z = -Math.sin(ELEV);
+  const YAW_RATE = 0.45;
+  const CYCLE = 15.0;
+  const TITLE = 'для тебя:';
+  const TITLE_CHARS = Array.from(TITLE);
+  const WORD = Array.from('abc def ghi jkl mno pqr stu vwx yz ');
+  const WORD_LEN = WORD.length;
+  const RU_WORD = Array.from('для тебя ');
+  const RU_WORD_LEN = RU_WORD.length;
+  const GOLD_ATLAS_CHARS = Array.from('длятеб');
+  const ATLAS_COLS = 7, ATLAS_ROWS = 6;
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smoothstep = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const fract = x => x - Math.floor(x);
+  const hash1 = n => fract(Math.sin(n * 12.9898 + 4.1414) * 43758.5453123);
+
+  const LAYERS = [
+    { k: 3, len: 0.38, r0: 0.025, tiltOpen: 0.30, curlOpen: 1.35, curlClose: 1.70, cup: 0.36, yBase: -0.010 },
+    { k: 4, len: 0.54, r0: 0.045, tiltOpen: 0.51, curlOpen: 1.05, curlClose: 1.62, cup: 0.31, yBase: -0.020 },
+    { k: 5, len: 0.70, r0: 0.070, tiltOpen: 0.72, curlOpen: 0.78, curlClose: 1.54, cup: 0.27, yBase: -0.028 },
+    { k: 5, len: 0.86, r0: 0.095, tiltOpen: 0.93, curlOpen: 0.48, curlClose: 1.46, cup: 0.23, yBase: -0.030 },
+    { k: 6, len: 1.02, r0: 0.115, tiltOpen: 1.14, curlOpen: 0.18, curlClose: 1.38, cup: 0.19, yBase: -0.026 },
+    { k: 7, len: 1.12, r0: 0.120, tiltOpen: 1.35, curlOpen: -0.06, curlClose: 1.30, cup: 0.16, yBase: -0.020 }
+  ];
+  const NU = 16, NV = 13;
+  const TANGENT_SPREAD = 0.66;
+  const CORE_RINGS = [
+    { r: 0.000, n: 1 },
+    { r: 0.028, n: 6 },
+    { r: 0.050, n: 9 },
+    { r: 0.075, n: 12 }
+  ];
+  const CORE_COUNT = CORE_RINGS.reduce((s, r) => s + r.n, 0);
+  const PETAL_COUNT = LAYERS.reduce((s, l) => s + l.k, 0);
+  const SAMPLE_COUNT = PETAL_COUNT * NU * NV + CORE_COUNT;
+  const DISSOLVE_START = 10.6;
+  const DISSOLVE_LIFE = 1.35;
+  const BIRTH_SPAN = 1.30;
+
+  const CELL_W = 4.05, CELL_H = 4.35;
+  const COLS = Math.ceil(BASE_W / CELL_W);
+  const ROWS = Math.ceil(BASE_H / CELL_H);
+  const NCELLS = COLS * ROWS;
+  const QUAD_SIZE = 7.6;
+  const MAX_SAMPLES = SAMPLE_COUNT + 8;
+  const MAX_INST = MAX_SAMPLES + NCELLS + 32;
+
+  const BOKEH = [
+    { x: .17, y: .245, r: 13, a: .205, c: [0.82, 0.38, 0.52], s: 1.00, p: 0.3 },
+    { x: .835, y: .16,  r: 16, a: .165, c: [0.86, 0.47, 0.58], s: 0.87, p: 1.8 },
+    { x: .105, y: .58,  r: 10, a: .150, c: [0.72, 0.28, 0.43], s: 1.13, p: 3.1 },
+    { x: .875, y: .72,  r: 18, a: .200, c: [0.82, 0.39, 0.53], s: 0.93, p: 4.4 },
+    { x: .70,  y: .865, r: 9,  a: .140, c: [0.86, 0.43, 0.55], s: 1.22, p: 5.0 },
+    { x: .285, y: .84,  r: 15, a: .180, c: [0.76, 0.31, 0.46], s: 1.04, p: 0.9 },
+    { x: .49,  y: .105, r: 7,  a: .095, c: [0.82, 0.42, 0.55], s: 1.31, p: 2.5 },
+    { x: .935, y: .43,  r: 11, a: .115, c: [0.73, 0.30, 0.44], s: 0.80, p: 3.9 },
+    { x: .07,  y: .39,  r: 8,  a: .100, c: [0.84, 0.41, 0.53], s: 1.18, p: 5.5 },
+    { x: .60,  y: .60,  r: 8,  a: .070, c: [0.78, 0.34, 0.48], s: 0.90, p: 2.0 }
+  ];
+  const BOKEH_DATA = new Float32Array(BOKEH.length * 4);
+  const BOKEH_COL = new Float32Array(BOKEH.length * 3);
+
+  const params = new URLSearchParams(location.search);
+  const rawT = params.get('t');
+  const hasTParam = rawT !== null && rawT.trim() !== '' && Number.isFinite(Number(rawT));
+  const fixedT = hasTParam ? ((Number(rawT) % CYCLE) + CYCLE) % CYCLE : 0;
+  const debugOn = params.get('debug') === '1';
+  const yawParam = Number(params.get('yaw0'));
+  const YAW_OFFSET = params.has('yaw0') && Number.isFinite(yawParam) ? yawParam : 0.8;
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedFrozen = motionQuery.matches && !hasTParam;
+  const staticMode = hasTParam || reducedFrozen;
+
+  const canvas = document.getElementById('scene');
+  const debugEl = document.getElementById('debug');
+  const errorEl = document.getElementById('error');
+  if (debugOn) debugEl.classList.add('on');
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    premultipliedAlpha: false, preserveDrawingBuffer: false,
+    powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    errorEl.hidden = false;
+    return;
+  }
+
+  function fail(err) {
+    console.error(err);
+    errorEl.textContent = 'Не удалось запустить сцену: ' + (err && err.message ? err.message : err);
+    errorEl.hidden = false;
+  }
+
+  function compile(type, source) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, source);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      gl.deleteShader(sh);
+      throw new Error('Ошибка шейдера: ' + log);
+    }
+    return sh;
+  }
+  function program(vsSource, fsSource) {
+    const vs = compile(gl.VERTEX_SHADER, vsSource);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    gl.deleteShader(vs); gl.deleteShader(fs);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(p);
+      gl.deleteProgram(p);
+      throw new Error('Ошибка программы: ' + log);
+    }
+    return p;
+  }
+  function uniforms(p, names) {
+    const u = {};
+    for (const n of names) u[n] = gl.getUniformLocation(p, n);
+    return u;
+  }
+
+  const VS_FULL = `#version 300 es
+    precision highp float;
+    out vec2 vUv;
+    void main() {
+      vec2 uv = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+      vUv = uv;
+      gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+    }`;
+
+  const FS_BLUR = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex;
+    uniform vec2 uStep;
+    in vec2 vUv;
+    out vec4 outColor;
+    void main() {
+      vec4 c = texture(uTex, vUv) * 0.2270270270;
+      c += (texture(uTex, vUv + uStep * 1.3846153846) + texture(uTex, vUv - uStep * 1.3846153846)) * 0.3162162162;
+      c += (texture(uTex, vUv + uStep * 3.2307692308) + texture(uTex, vUv - uStep * 3.2307692308)) * 0.0702702703;
+      outColor = c;
+    }`;
+
+  const VS_GLYPH = `#version 300 es
+    precision highp float;
+    layout(location = 0) in vec2 aCorner;
+    layout(location = 1) in vec2 aPos;
+    layout(location = 2) in float aScale;
+    layout(location = 3) in float aGlyph;
+    layout(location = 4) in vec4 aColor;
+    uniform vec2 uBase;
+    uniform float uQuad;
+    out vec2 vTex;
+    out vec4 vColor;
+    void main() {
+      vec2 p = aPos + (aCorner - 0.5) * (uQuad * aScale);
+      vec2 clip = vec2(p.x / uBase.x * 2.0 - 1.0, 1.0 - p.y / uBase.y * 2.0);
+      gl_Position = vec4(clip, 0.0, 1.0);
+      float gx = mod(aGlyph, 7.0);
+      float gy = floor(aGlyph / 7.0);
+      vTex = vec2((gx + aCorner.x) / 7.0, (gy + aCorner.y) / 6.0);
+      vColor = aColor;
+    }`;
+
+  const FS_GLYPH = `#version 300 es
+    precision highp float;
+    uniform sampler2D uAtlas;
+    in vec2 vTex;
+    in vec4 vColor;
+    out vec4 outColor;
+    void main() {
+      float a = texture(uAtlas, vTex).a * vColor.a;
+      if (a < 0.008) discard;
+      outColor = vec4(vColor.rgb * a, a);
+    }`;
+
+  const FS_FINAL = `#version 300 es
+    precision highp float;
+    uniform sampler2D uScene;
+    uniform sampler2D uBloomQ;
+    uniform sampler2D uBloomE;
+    uniform vec2 uRes;
+    uniform vec2 uCssRes;
+    uniform vec2 uOriginCss;
+    uniform float uScaleCss;
+    uniform vec2 uBase;
+    uniform vec4 uBoke[10];
+    uniform vec3 uBokeCol[10];
+    uniform vec2 uSeedPos;
+    uniform float uSeedA;
+    out vec4 outColor;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+    float bayer4(vec2 a) { return bayer2(a * 0.5) * 0.25 + bayer2(a); }
+
+    void main() {
+      vec2 screenUv = vec2(gl_FragCoord.x / uRes.x, 1.0 - gl_FragCoord.y / uRes.y);
+      vec2 css = screenUv * uCssRes;
+      vec2 lx = (css - uOriginCss) / uScaleCss;
+
+      vec2 c = (lx - vec2(288.0, 488.0)) / vec2(300.0, 530.0);
+      float r = length(c);
+      vec3 col = mix(vec3(0.310, 0.100, 0.195), vec3(0.260, 0.082, 0.165), smoothstep(0.0, 0.30, r));
+      col = mix(col, vec3(0.190, 0.060, 0.125), smoothstep(0.28, 0.58, r));
+      col = mix(col, vec3(0.075, 0.026, 0.055), smoothstep(0.56, 0.84, r));
+      col = mix(col, vec3(0.027, 0.012, 0.031), smoothstep(0.82, 1.04, r));
+      col *= 1.0 - 0.10 * smoothstep(0.62, 1.12, r);
+
+      for (int i = 0; i < 10; i++) {
+        vec2 d = lx - uBoke[i].xy;
+        float rr = uBoke[i].z;
+        float d2 = dot(d, d);
+        float light = exp(-d2 / (2.0 * rr * rr));
+        float halo = exp(-d2 / (2.0 * rr * rr * 5.5));
+        col += uBokeCol[i] * uBoke[i].w * (light + halo * 0.15);
+      }
+
+      vec2 ds = lx - uSeedPos;
+      float sd = dot(ds, ds);
+      col += uSeedA * (
+        vec3(1.0, 0.93, 0.78) * exp(-sd / (2.0 * 0.62 * 0.62)) * 0.72 +
+        vec3(1.0, 0.61, 0.26) * exp(-sd / (2.0 * 1.8 * 1.8)) * 1.55 +
+        vec3(1.0, 0.34, 0.18) * exp(-sd / (2.0 * 9.5 * 9.5)) * 0.16
+      );
+
+      vec2 suv = vec2(lx.x / uBase.x, 1.0 - lx.y / uBase.y);
+      float inside = step(0.0, lx.x) * step(lx.x, uBase.x) * step(0.0, lx.y) * step(lx.y, uBase.y);
+      vec4 sc = texture(uScene, suv) * inside;
+      vec3 bq = texture(uBloomQ, suv).rgb * inside;
+      vec3 be = texture(uBloomE, suv).rgb * inside;
+      col = col * (1.0 - sc.a) + sc.rgb;
+      col += (bq * 0.72 + be * 0.42) * 0.74;
+
+      float outside = max(max(-lx.x, lx.x - uBase.x), max(-lx.y, lx.y - uBase.y));
+      float fieldMix = smoothstep(0.0, 42.0, outside);
+      col = mix(col, vec3(0.020, 0.012, 0.031), fieldMix);
+
+      float grain = hash12(gl_FragCoord.xy * 1.37 + vec2(3.1, 7.7)) - 0.5;
+      col += grain * 0.018;
+      col += (bayer4(gl_FragCoord.xy) - 0.5) / 255.0;
+      outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`;
+
+  const FS_TITLE = `#version 300 es
+    precision highp float;
+    uniform sampler2D uTex;
+    uniform vec4 uRect;
+    uniform vec4 uCursor;
+    uniform vec2 uCssRes;
+    uniform vec2 uOriginCss;
+    uniform float uScaleCss;
+    uniform float uUmax;
+    uniform float uCursorOn;
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    in vec2 vUv;
+    out vec4 outColor;
+    void main() {
+      vec2 screenUv = vec2(vUv.x, 1.0 - vUv.y);
+      vec2 lx = (screenUv * uCssRes - uOriginCss) / uScaleCss;
+      vec2 t = (lx - uRect.xy) / uRect.zw;
+      float ta = 0.0;
+      if (t.x >= 0.0 && t.x <= 1.0 && t.y >= 0.0 && t.y <= 1.0 && t.x <= uUmax) {
+        ta = texture(uTex, t).a * uOpacity;
+      }
+      float ca = 0.0;
+      if (uCursorOn > 0.5) {
+        vec2 cp = lx - uCursor.xy;
+        if (cp.x >= 0.0 && cp.x <= uCursor.z && cp.y >= 0.0 && cp.y <= uCursor.w) ca = 0.93;
+      }
+      float a = clamp(ta + ca, 0.0, 1.0);
+      if (a < 0.004) discard;
+      vec3 c = (uColor * ta + vec3(0.86, 0.74, 0.76) * ca) / max(ta + ca, 0.0001);
+      outColor = vec4(c * a, a);
+    }`;
+
+  function buildLUT(stops, size) {
+    const out = new Float32Array(size * 3);
+    for (let i = 0; i < size; i++) {
+      const t = i / (size - 1);
+      let j = 0;
+      while (j < stops.length - 2 && t > stops[j + 1][0]) j++;
+      const a = stops[j], b = stops[j + 1];
+      const k = clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
+      out[i * 3] = mix(a[1][0], b[1][0], k);
+      out[i * 3 + 1] = mix(a[1][1], b[1][1], k);
+      out[i * 3 + 2] = mix(a[1][2], b[1][2], k);
+    }
+    return out;
+  }
+  const hex = s => [parseInt(s.slice(1, 3), 16) / 255, parseInt(s.slice(3, 5), 16) / 255, parseInt(s.slice(5, 7), 16) / 255];
+  const LUT_N = 1024, TONE_MAX = 1.6;
+  const ROSE_LUT = buildLUT([
+    [0.00, hex('#1c050c')],
+    [0.15, hex('#300917')],
+    [0.25, hex('#3c0c1d')],
+    [0.38, hex('#621a2b')],
+    [0.50, hex('#872538')],
+    [0.61, hex('#a63850')],
+    [0.72, hex('#be5769')],
+    [0.81, hex('#d28493')],
+    [0.90, hex('#e5a4ae')],
+    [0.98, hex('#f3b5be')],
+    [1.08, hex('#ffe3dc')],
+    [1.27, hex('#fff0e8')],
+    [1.60, hex('#fff7f0')]
+  ], LUT_N);
+  const GOLD_LUT = buildLUT([
+    [0.00, hex('#42170b')],
+    [0.22, hex('#8f3b13')],
+    [0.45, hex('#c77524')],
+    [0.68, hex('#f3b54a')],
+    [0.86, hex('#ffd889')],
+    [1.00, hex('#fff0c4')]
+  ], 512);
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  const GLYPH_TILE = 128;
+  function makeGlyphAtlas() {
+    const c = makeCanvas(GLYPH_TILE * ATLAS_COLS, GLYPH_TILE * ATLAS_ROWS);
+    const x = c.getContext('2d');
+    x.clearRect(0, 0, c.width, c.height);
+    x.fillStyle = '#ffffff';
+    x.textAlign = 'center';
+    x.textBaseline = 'alphabetic';
+    x.font = '600 108px Menlo, "SF Mono", Consolas, "DejaVu Sans Mono", monospace';
+    const drawTile = (ch, id) => {
+      const col = id % ATLAS_COLS, row = Math.floor(id / ATLAS_COLS);
+      x.save();
+      x.translate((col + 0.5) * GLYPH_TILE, row * GLYPH_TILE + GLYPH_TILE * 0.735);
+      x.scale(1.16, 1.0);
+      x.fillText(ch, 0, 0);
+      x.restore();
+    };
+    for (let i = 0; i < WORD_LEN; i++) {
+      if (WORD[i] !== ' ') drawTile(WORD[i], i);
+    }
+    for (let i = 0; i < GOLD_ATLAS_CHARS.length; i++) {
+      drawTile(GOLD_ATLAS_CHARS[i], WORD_LEN + i);
+    }
+    return c;
+  }
+
+  let titleCanvas, titleMeta;
+  function makeTitleTexture() {
+    const measure = document.createElement('canvas').getContext('2d');
+    const font = '300 22px "Helvetica Neue", "Segoe UI", "Arial Unicode MS", Arial, sans-serif';
+    measure.font = font;
+    const spacing = 2.6;
+    const prefixW = new Float32Array(TITLE_CHARS.length + 1);
+    for (let i = 1; i <= TITLE_CHARS.length; i++) {
+      prefixW[i] = measure.measureText(TITLE_CHARS.slice(0, i).join('')).width;
+    }
+    const fullW = prefixW[TITLE_CHARS.length] + spacing * (TITLE_CHARS.length - 1);
+    const pad = 4, h = 50, y0 = 20, baseline = 34;
+    const logicalW = Math.ceil(fullW + pad * 2);
+    const texScale = 3;
+    const c = makeCanvas(logicalW * texScale, h * texScale);
+    const x = c.getContext('2d');
+    x.scale(texScale, texScale);
+    x.font = font;
+    x.fillStyle = '#ffffff';
+    x.textBaseline = 'alphabetic';
+    x.textAlign = 'left';
+    for (let i = 0; i < TITLE_CHARS.length; i++) {
+      x.fillText(TITLE_CHARS[i], pad + prefixW[i] + spacing * i, baseline);
+    }
+    titleCanvas = c;
+    titleMeta = {
+      logicalW, h, pad, y0, baseline,
+      rectX: (BASE_W - logicalW) / 2,
+      prefixW,
+      spacing
+    };
+  }
+
+  let atlasTex, titleTex;
+  function uploadCanvasTexture(target, source) {
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  function makeTarget(w, h) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, fbo, w, h };
+  }
+  function destroyTarget(t) {
+    if (!t) return;
+    gl.deleteFramebuffer(t.fbo);
+    gl.deleteTexture(t.tex);
+  }
+  let targets = null;
+  function rebuildTargets(w, h) {
+    if (targets) {
+      destroyTarget(targets.scene);
+      destroyTarget(targets.q0); destroyTarget(targets.q1);
+      destroyTarget(targets.e0); destroyTarget(targets.e1);
+    }
+    const qw = Math.max(2, Math.ceil(w / 4)), qh = Math.max(2, Math.ceil(h / 4));
+    const ew = Math.max(2, Math.ceil(w / 8)), eh = Math.max(2, Math.ceil(h / 8));
+    targets = {
+      scene: makeTarget(w, h),
+      q0: makeTarget(qw, qh), q1: makeTarget(qw, qh),
+      e0: makeTarget(ew, eh), e1: makeTarget(ew, eh)
+    };
+  }
+
+  let pBlur, pGlyph, pFinal, pTitle;
+  let uBlur, uGlyph, uFinal, uTitle;
+  let fullVAO, glyphVAO;
+  let instBuf;
+  let cellGlyph, cellGoldGlyph;
+  let fontReady = false;
+
+  function initGL() {
+    pBlur = program(VS_FULL, FS_BLUR);
+    uBlur = uniforms(pBlur, ['uTex', 'uStep']);
+    pGlyph = program(VS_GLYPH, FS_GLYPH);
+    uGlyph = uniforms(pGlyph, ['uBase', 'uQuad', 'uAtlas']);
+    pFinal = program(VS_FULL, FS_FINAL);
+    uFinal = uniforms(pFinal, [
+      'uScene', 'uBloomQ', 'uBloomE', 'uRes', 'uCssRes', 'uOriginCss', 'uScaleCss',
+      'uBase', 'uBoke', 'uBokeCol', 'uSeedPos', 'uSeedA'
+    ]);
+    pTitle = program(VS_FULL, FS_TITLE);
+    uTitle = uniforms(pTitle, [
+      'uTex', 'uRect', 'uCursor', 'uCssRes', 'uOriginCss', 'uScaleCss',
+      'uUmax', 'uCursorOn', 'uColor', 'uOpacity'
+    ]);
+
+    fullVAO = gl.createVertexArray();
+
+    const cornerBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+
+    function makeInstancedVAO(buffer) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribDivisor(1, 1);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 8);
+      gl.vertexAttribDivisor(2, 1);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 32, 12);
+      gl.vertexAttribDivisor(3, 1);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16);
+      gl.vertexAttribDivisor(4, 1);
+      gl.bindVertexArray(null);
+      return vao;
+    }
+    instBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, MAX_INST * 32, gl.DYNAMIC_DRAW);
+    glyphVAO = makeInstancedVAO(instBuf);
+
+    gl.bindVertexArray(null);
+
+    atlasTex = gl.createTexture();
+    uploadCanvasTexture(atlasTex, makeGlyphAtlas());
+    titleTex = gl.createTexture();
+    uploadCanvasTexture(titleTex, titleCanvas);
+
+    cellGlyph = new Uint8Array(NCELLS);
+    cellGoldGlyph = new Uint8Array(NCELLS);
+    const goldTile = new Map();
+    for (let i = 0; i < GOLD_ATLAS_CHARS.length; i++) {
+      goldTile.set(GOLD_ATLAS_CHARS[i], WORD_LEN + i);
+    }
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const wi = ((c + 3 * r) % WORD_LEN + WORD_LEN) % WORD_LEN;
+        const id = r * COLS + c;
+        cellGlyph[id] = WORD[wi] === ' ' ? 255 : wi;
+        const ri = ((c + 3 * r) % RU_WORD_LEN + RU_WORD_LEN) % RU_WORD_LEN;
+        const rch = RU_WORD[ri];
+        cellGoldGlyph[id] = rch === ' ' ? 255 : goldTile.get(rch);
+      }
+    }
+  }
+
+  const P = new Float32Array(NU * NV * 3);
+  const N = new Float32Array(NU * NV * 3);
+  const GX = new Float32Array(NU * NV), GY = new Float32Array(NU * NV), GD = new Float32Array(NU * NV);
+  const spineR = new Float32Array(NU), spineY = new Float32Array(NU);
+  const betaA = new Float32Array(NU), widthA = new Float32Array(NU);
+
+  const gZ0 = new Float32Array(NCELLS), gZ1 = new Float32Array(NCELLS);
+  const gT0 = new Float32Array(NCELLS), gT1 = new Float32Array(NCELLS);
+  const gB0 = new Float32Array(NCELLS), gB1 = new Float32Array(NCELLS);
+  const gS0 = new Uint16Array(NCELLS), gS1 = new Uint16Array(NCELLS);
+  const gGold0 = new Uint8Array(NCELLS), gGold1 = new Uint8Array(NCELLS);
+  const cellTone = new Float32Array(NCELLS);
+  const occupied = new Int32Array(NCELLS);
+
+  const sTone = new Float32Array(MAX_SAMPLES);
+  const sGold = new Uint8Array(MAX_SAMPLES);
+  const sBirth = new Float32Array(MAX_SAMPLES);
+  const sLX = new Float32Array(MAX_SAMPLES), sLY = new Float32Array(MAX_SAMPLES), sLZ = new Float32Array(MAX_SAMPLES);
+  const sHashA = new Float32Array(MAX_SAMPLES), sHashB = new Float32Array(MAX_SAMPLES), sPhase = new Float32Array(MAX_SAMPLES);
+  const sNoiseA = new Float32Array(MAX_SAMPLES), sNoiseB = new Float32Array(MAX_SAMPLES);
+  for (let i = 0; i < MAX_SAMPLES; i++) {
+    sHashA[i] = hash1(i + 1.37);
+    sHashB[i] = hash1(i + 93.71);
+    sPhase[i] = sHashB[i] * TAU;
+  }
+  {
+    let n = 0;
+    for (let li = 0; li < LAYERS.length; li++) {
+      for (let p = 0; p < LAYERS[li].k; p++) {
+        for (let i = 0; i < NU; i++) {
+          const u = i / (NU - 1);
+          for (let j = 0; j < NV; j++) {
+            const v = j / (NV - 1) * 2 - 1;
+            sNoiseA[n] = Math.sin(li * 2.1 + p * 1.7 + v * 2.5 + u * 5.0);
+            sNoiseB[n] = Math.sin(v * 9.0 + p * 3.3 + li);
+            n++;
+          }
+        }
+      }
+    }
+  }
+  const instData = new Float32Array(MAX_INST * 8);
+
+  const LX = -0.45, LY = 0.70, LZ = 0.55;
+  const LLEN = Math.hypot(LX, LY, LZ);
+  const lx1 = LX / LLEN, ly1 = LY / LLEN, lz1 = LZ / LLEN;
+  const hxv = lx1, hyv = ly1 + CAM_BACK_Y, hzv = lz1 + CAM_BACK_Z;
+  const hlen = Math.hypot(hxv, hyv, hzv);
+  const HX = hxv / hlen, HY = hyv / hlen, HZ = hzv / hlen;
+
+  let lastInstCount = 0;
+  let lastSid = 0;
+  let lastBloom = 0, lastOpen = 0, lastYaw = 0, lastGrowth = 0;
+  let boundsInfo = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  let lastTiming = { geo: 0, shade: 0, draw: 0, total: 0 };
+
+  function insertFragment(id, depth, tone, birth, gold, seg) {
+    const z0 = gZ0[id];
+    if (depth > z0 + 0.00025) {
+      gZ1[id] = z0; gT1[id] = gT0[id]; gB1[id] = gB0[id]; gGold1[id] = gGold0[id]; gS1[id] = gS0[id];
+      gZ0[id] = depth; gT0[id] = tone; gB0[id] = birth; gGold0[id] = gold; gS0[id] = seg;
+    } else if (depth > gZ1[id] + 0.00025) {
+      gZ1[id] = depth; gT1[id] = tone; gB1[id] = birth; gGold1[id] = gold; gS1[id] = seg;
+    }
+  }
+
+  function rasterTriangle(
+    x0, y0, d0, t0, b0, x1, y1, d1, t1, b1, x2, y2, d2, t2, b2, gold, seg
+  ) {
+    const cx0 = x0 / CELL_W, cy0 = y0 / CELL_H;
+    const cx1 = x1 / CELL_W, cy1 = y1 / CELL_H;
+    const cx2 = x2 / CELL_W, cy2 = y2 / CELL_H;
+    const den = (cy1 - cy2) * (cx0 - cx2) + (cx2 - cx1) * (cy0 - cy2);
+    if (Math.abs(den) < 1e-7) return;
+    const inv = 1 / den;
+    const cMin = Math.max(0, Math.floor(Math.min(cx0, cx1, cx2) - 0.5));
+    const cMax = Math.min(COLS - 1, Math.ceil(Math.max(cx0, cx1, cx2) - 0.5));
+    const rMin = Math.max(0, Math.floor(Math.min(cy0, cy1, cy2) - 0.5));
+    const rMax = Math.min(ROWS - 1, Math.ceil(Math.max(cy0, cy1, cy2) - 0.5));
+    for (let r = rMin; r <= rMax; r++) {
+      const py = r + 0.5;
+      const rowOff = r * COLS;
+      for (let c = cMin; c <= cMax; c++) {
+        const px = c + 0.5;
+        const w0 = ((cy1 - cy2) * (px - cx2) + (cx2 - cx1) * (py - cy2)) * inv;
+        const w1 = ((cy2 - cy0) * (px - cx2) + (cx0 - cx2) * (py - cy2)) * inv;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -0.025 || w1 < -0.025 || w2 < -0.025) continue;
+        insertFragment(
+          rowOff + c,
+          w0 * d0 + w1 * d1 + w2 * d2,
+          w0 * t0 + w1 * t1 + w2 * t2,
+          w0 * b0 + w1 * b1 + w2 * b2,
+          gold, seg
+        );
+      }
+    }
+  }
+
+  function buildBirth(sid, hash, radialN, edgeN, topN, rightN) {
+    const w = 0.60 * hash + 0.16 * radialN + 0.10 * edgeN + 0.08 * topN + 0.06 * rightN;
+    const q = Math.pow(clamp((w - 0.12) / 0.74, 0, 1), 0.64);
+    return DISSOLVE_START + BIRTH_SPAN * q;
+  }
+
+  const EDGE_FULL = [], EDGE_NEAR = [], EDGE_TINY = [];
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (d >= 1 && d <= 4) EDGE_FULL.push(dx, dy, d);
+      if (d >= 1 && d <= 2) EDGE_NEAR.push(dx, dy, d);
+      if (d === 1) EDGE_TINY.push(dx, dy, d);
+    }
+  }
+
+  function pushInst(x, y, scale, glyph, r, g, b, a, idx) {
+    const o = idx * 8;
+    instData[o] = x; instData[o + 1] = y; instData[o + 2] = scale; instData[o + 3] = glyph;
+    instData[o + 4] = r; instData[o + 5] = g; instData[o + 6] = b; instData[o + 7] = a;
+    return idx + 1;
+  }
+
+  function buildScene(t, ambientT) {
+    const timeStart = performance.now();
+    let bloom = 0;
+    if (t > 0.7) bloom = smoothstep((t - 0.7) / 4.3);
+    const open = 1 - Math.pow(1 - bloom, 2.6);
+    const growth = 0.055 + 0.945 * open;
+    const yaw = t * YAW_RATE + YAW_OFFSET;
+    lastBloom = bloom; lastOpen = open; lastGrowth = growth; lastYaw = yaw;
+
+    let instCount = 0;
+    let seedA = 0;
+    if (t < 1.05) {
+      seedA = smoothstep(t / 0.24) * (1 - smoothstep((t - 0.56) / 0.36));
+      seedA *= 0.92 + 0.08 * Math.sin(t * 22.0);
+    }
+
+    const dissolving = t >= DISSOLVE_START;
+    const geometryDead = t >= DISSOLVE_START + BIRTH_SPAN + DISSOLVE_LIFE;
+    lastSid = 0;
+
+    if (geometryDead) {
+      lastInstCount = 0;
+      return { instCount: 0, seedA, bloom, open, growth, yaw };
+    }
+
+    gZ0.fill(-1e9); gZ1.fill(-1e9);
+
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const du = 1 / (NU - 1);
+    const invCellW = 1 / CELL_W, invCellH = 1 / CELL_H;
+    let sid = 0;
+    let occCount = 0;
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+
+    for (let li = 0; li < LAYERS.length; li++) {
+      const spec = LAYERS[li];
+      const tilt = mix(0.06, spec.tiltOpen, open);
+      const curl = mix(spec.curlClose, spec.curlOpen, open);
+      const layerTone = 0.012 * Math.sin(li * 1.7 + 0.2);
+      for (let p = 0; p < spec.k; p++) {
+        const farLayer = li === LAYERS.length - 1;
+        const varScale = farLayer ? 0.55 : 1;
+        const shapeVar = 1 + (0.078 * Math.sin(li * 2.3 + p * 4.1 + 0.7) + 0.035 * Math.sin(p * 2.7 + li * 1.3 + 1.1)) * varScale;
+        const L = spec.len * growth * shapeVar;
+        const r0 = spec.r0 * growth * (1 + 0.050 * Math.sin(p * 3.1 + li * 0.8) * varScale);
+        const phi = TAU * p / spec.k + li * 0.47 + 0.075 * Math.sin(p * 2.13 + li * 1.7) * varScale;
+        const tiltP = tilt + (0.070 * Math.sin(p * 2.4 + li * 1.9) + 0.025 * Math.sin(p * 4.7 + li)) * open * varScale;
+        const curlP = curl + 0.11 * Math.sin(p * 1.7 + li * 0.9) * open * varScale;
+        const cph = Math.cos(phi), sph = Math.sin(phi);
+        const yBase = spec.yBase * growth + 0.008 * growth * Math.sin(p * 3.7 + li);
+        const segId = li * 32 + p + 1;
+        const petalTone = 0.060 * Math.sin(li * 2.9 + p * 3.7 + 1.9) * open;
+
+        spineR[0] = r0; spineY[0] = yBase;
+        for (let i = 0; i < NU; i++) {
+          const u = i * du;
+          if (i > 0) {
+            const um = (i - 0.5) * du;
+            const bm = tiltP + curlP * um * um;
+            spineR[i] = spineR[i - 1] + L * du * Math.sin(bm);
+            spineY[i] = spineY[i - 1] + L * du * Math.cos(bm);
+          }
+          betaA[i] = tiltP + curlP * u * u;
+          const su = Math.sin(Math.PI * u);
+          widthA[i] = L * Math.pow(Math.max(0, su), 0.66) * TANGENT_SPREAD;
+        }
+
+        for (let i = 0; i < NU; i++) {
+          const u = i * du;
+          const cb = Math.cos(betaA[i]), sb = Math.sin(betaA[i]);
+          const rr = spineR[i], yy = spineY[i], w = widthA[i];
+          const shape = 0.62 + 0.38 * Math.sin(Math.PI * u);
+          for (let j = 0; j < NV; j++) {
+            const v = j / (NV - 1) * 2 - 1;
+            const ruffle = 0.065 * Math.sin(v * 5.6 + li * 1.4 + p * 0.8) * u * u;
+            const tang = w * (v + ruffle);
+            const cup = spec.cup * w * v * v * shape;
+            const rad = rr - cb * cup;
+            const yv = yy + sb * cup;
+            const gi = (i * NV + j) * 3;
+            P[gi] = cph * rad - sph * tang;
+            P[gi + 1] = yv;
+            P[gi + 2] = sph * rad + cph * tang;
+          }
+        }
+
+        for (let i = 0; i < NU; i++) {
+          const ir = i === 0 ? 1 : (i === NU - 1 ? NU - 2 : i);
+          for (let j = 0; j < NV; j++) {
+            const jp = j === 0 ? 0 : j - 1, jn = j === NV - 1 ? NV - 1 : j + 1;
+            const a0 = ((ir - 1) * NV + j) * 3, a1 = ((ir + 1) * NV + j) * 3;
+            const b0 = (ir * NV + jp) * 3, b1 = (ir * NV + jn) * 3;
+            const dux = P[a1] - P[a0], duy = P[a1 + 1] - P[a0 + 1], duz = P[a1 + 2] - P[a0 + 2];
+            const dvx = P[b1] - P[b0], dvy = P[b1 + 1] - P[b0 + 1], dvz = P[b1 + 2] - P[b0 + 2];
+            let nx = duy * dvz - duz * dvy;
+            let ny = duz * dvx - dux * dvz;
+            let nz = dux * dvy - duy * dvx;
+            const nl = Math.hypot(nx, ny, nz);
+            if (nl > 1e-9) { nx /= nl; ny /= nl; nz /= nl; } else { nx = 0; ny = 1; nz = 0; }
+            if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+            const gi = (i * NV + j) * 3;
+            N[gi] = nx; N[gi + 1] = ny; N[gi + 2] = nz;
+          }
+        }
+
+        const sidStart = sid;
+        for (let i = 0; i < NU; i++) {
+          const u = i * du;
+          for (let j = 0; j < NV; j++) {
+            const v = j / (NV - 1) * 2 - 1;
+            const gv = i * NV + j;
+            const gi = gv * 3;
+            const x = P[gi], y = P[gi + 1], z = P[gi + 2];
+            const nx = N[gi], ny = N[gi + 1], nz = N[gi + 2];
+
+            const rx = x * cy + z * sy;
+            const rz = -x * sy + z * cy;
+            const rnx = nx * cy + nz * sy;
+            const rnz = -nx * sy + nz * cy;
+            const rny = ny;
+
+            const vd = y * CAM_BACK_Y + rz * CAM_BACK_Z;
+            const persp = CAM_D / (CAM_D - vd);
+            const wx = rx * persp;
+            const wy = (y * CAM_UP_Y + rz * CAM_UP_Z) * persp;
+            const sx = CX + wx * ROSE_SCALE;
+            const sy2 = CY - wy * ROSE_SCALE * ROSE_ASPECT;
+            GX[gv] = sx; GY[gv] = sy2; GD[gv] = vd;
+            if (sx < minX) minX = sx; if (sx > maxX) maxX = sx;
+            if (sy2 < minY) minY = sy2; if (sy2 > maxY) maxY = sy2;
+
+            const ndl = rnx * lx1 + rny * ly1 + rnz * lz1;
+            const diff = Math.max(0, (ndl + 0.34) / 1.34);
+            const horizontal = 1 - Math.abs(rny);
+            const rim = horizontal * horizontal * 0.35;
+            const ndh = Math.max(0, rnx * HX + rny * HY + rnz * HZ);
+            const ndh2 = ndh * ndh, ndh4 = ndh2 * ndh2, ndh8 = ndh4 * ndh4, ndh16 = ndh8 * ndh8;
+            const spec = (ndh16 * ndh4) * 0.84;
+            const ndv = Math.max(0, rny * CAM_BACK_Y + rnz * CAM_BACK_Z);
+            const fresnel = (1 - ndv) * (1 - ndv) * 0.50;
+            let tone = 0.24 + 0.66 * diff + 0.78 * rim + 0.90 * fresnel + spec + layerTone + petalTone;
+            tone += 0.022 * sNoiseA[sid] + 0.010 * sNoiseB[sid];
+            tone = clamp(tone, 0, 1.03);
+            sTone[sid] = tone; sGold[sid] = 0;
+
+            const radialN = clamp(Math.sqrt(x * x + z * z) / 0.95, 0, 1);
+            const edgeN = Math.pow(Math.abs(v), 1.7);
+            const topN = clamp((y + 0.055) / 0.44, 0, 1);
+            const rightN = clamp(x * 0.72 + 0.5, 0, 1);
+            sBirth[sid] = buildBirth(sid, sHashA[sid], radialN, edgeN, topN, rightN);
+            sLX[sid] = x; sLY[sid] = y; sLZ[sid] = z;
+            sid++;
+          }
+        }
+
+        for (let i = 0; i < NU - 1; i++) {
+          for (let j = 0; j < NV - 1; j++) {
+            const a = i * NV + j, b = (i + 1) * NV + j;
+            const c = a + 1, d = b + 1;
+            const sa = sidStart + a, sb2 = sidStart + b, sc = sidStart + c, sd = sidStart + d;
+            rasterTriangle(
+              GX[a], GY[a], GD[a], sTone[sa], sBirth[sa],
+              GX[b], GY[b], GD[b], sTone[sb2], sBirth[sb2],
+              GX[c], GY[c], GD[c], sTone[sc], sBirth[sc], 0, segId
+            );
+            rasterTriangle(
+              GX[b], GY[b], GD[b], sTone[sb2], sBirth[sb2],
+              GX[d], GY[d], GD[d], sTone[sd], sBirth[sd],
+              GX[c], GY[c], GD[c], sTone[sc], sBirth[sc], 0, segId
+            );
+          }
+        }
+      }
+    }
+
+    for (let ri = 0; ri < CORE_RINGS.length; ri++) {
+      const ring = CORE_RINGS[ri];
+      for (let j = 0; j < ring.n; j++) {
+        const ang = ring.n === 1 ? 0.31 : TAU * j / ring.n + ri * 1.17 + 0.25 * Math.sin(j * 2.7 + ri);
+        const rad = ring.r * growth * (ring.n === 1 ? 0 : (1 + 0.13 * Math.sin(j * 3.1 + ri * 2.2)));
+        const x = rad * Math.cos(ang), z = rad * Math.sin(ang);
+        const y = growth * (0.365 - 0.65 * rad);
+        const rx = x * cy + z * sy, rz = -x * sy + z * cy;
+        const vd = y * CAM_BACK_Y + rz * CAM_BACK_Z;
+        const persp = CAM_D / (CAM_D - vd);
+        const sx = CX + rx * persp * ROSE_SCALE;
+        const sy2 = CY - (y * CAM_UP_Y + rz * CAM_UP_Z) * persp * ROSE_SCALE * ROSE_ASPECT;
+        const gTone = clamp(0.40 + 0.30 * (1 - rad / (0.079 * growth || 1)) + 0.10 * Math.cos(ang * 2.0 + ri) + 0.06 * sHashA[sid], 0, 1);
+        sTone[sid] = gTone; sGold[sid] = 1;
+        sBirth[sid] = DISSOLVE_START + 0.55 + 0.55 * sHashA[sid];
+        sLX[sid] = x; sLY[sid] = y; sLZ[sid] = z;
+        const gc = Math.floor(sx / CELL_W), gr = Math.floor(sy2 / CELL_H);
+        if (gc >= 0 && gc < COLS && gr >= 0 && gr < ROWS) {
+          insertFragment(gr * COLS + gc, vd + 0.085, gTone, sBirth[sid], 1, 65000);
+        }
+        sid++;
+      }
+    }
+    lastSid = sid;
+    boundsInfo = { minX, maxX, minY, maxY };
+    const timeGeo = performance.now();
+    for (let id = 0; id < NCELLS; id++) {
+      if (gZ0[id] > -1e8) occupied[occCount++] = id;
+    }
+
+    cellTone.set(gT0);
+    const EDGE_DZ = 0.020;
+    const edgeOff = quality < 0.65 ? EDGE_TINY : (quality < 0.80 ? EDGE_NEAR : EDGE_FULL);
+    for (let oi = 0; oi < occCount; oi++) {
+        const id = occupied[oi];
+        const r = (id / COLS) | 0, c = id - r * COLS;
+        if (r < 4 || c < 4 || r >= ROWS - 4 || c >= COLS - 4) continue;
+        const z = gZ0[id];
+        const seg = gS0[id];
+        let behind = 0, front = 0;
+        for (let n = 0; n < edgeOff.length; n += 3) {
+          const nid = id + edgeOff[n + 1] * COLS + edgeOff[n];
+          const nz = gZ0[nid];
+          if (nz < -1e8 || gS0[nid] === seg) continue;
+          const dz = nz - z;
+          const d = edgeOff[n + 2];
+          if (dz > EDGE_DZ) {
+            const amount = d === 1 ? 0.355 : (d === 2 ? 0.245 : (d === 3 ? 0.140 : 0.065));
+            if (amount > behind) behind = amount;
+          } else if (dz < -EDGE_DZ && d <= 2) {
+            const amount = d === 1 ? 0.27 : 0.10;
+            if (amount > front) front = amount;
+          }
+        }
+        if (behind > 0 || front > 0) {
+          let t2 = gT0[id] + front - behind;
+          cellTone[id] = clamp(t2, 0, gGold0[id] ? 1 : TONE_MAX);
+        }
+    }
+
+    const timeEdge = performance.now();
+    for (let oi = 0; oi < occCount; oi++) {
+      const id = occupied[oi];
+      let tone, gold;
+      if (t < gB0[id]) { tone = cellTone[id]; gold = gGold0[id]; }
+      else if (gZ1[id] > -1e8 && t < gB1[id]) { tone = gT1[id]; gold = gGold1[id]; }
+      else continue;
+      const glyph = gold ? cellGoldGlyph[id] : cellGlyph[id];
+      if (glyph === 255) continue;
+      let rr, gg, bb;
+      if (gold) {
+        const k = Math.min(511, Math.max(0, Math.round(tone * 511))) * 3;
+        rr = GOLD_LUT[k]; gg = GOLD_LUT[k + 1]; bb = GOLD_LUT[k + 2];
+      } else {
+        const k = Math.min(LUT_N - 1, Math.max(0, Math.round(tone / TONE_MAX * (LUT_N - 1)))) * 3;
+        rr = ROSE_LUT[k]; gg = ROSE_LUT[k + 1]; bb = ROSE_LUT[k + 2];
+      }
+      const col = id % COLS, row = (id / COLS) | 0;
+      const gx = (col + 0.5) * CELL_W + 0.35 * Math.sin(row * 1.71 + col * 0.33);
+      const gy = (row + 0.5) * CELL_H + 0.18 * Math.sin(col * 1.43 + row * 0.27);
+      instCount = pushInst(gx, gy, 1.0, glyph, rr, gg, bb, 0.98, instCount);
+    }
+
+    const lateFade = dissolving ? (1 - smoothstep((t - 12.05) / 0.75)) : 1;
+    if (dissolving && instCount < MAX_INST) {
+      for (let s = 0; s < sid && instCount < MAX_INST; s++) {
+        const birth = sBirth[s];
+        const age = t - birth;
+        if (age < 0 || age >= DISSOLVE_LIFE) continue;
+        const byaw = birth * YAW_RATE + YAW_OFFSET;
+        const cb = Math.cos(byaw), sb = Math.sin(byaw);
+        const lx = sLX[s], ly = sLY[s], lz = sLZ[s];
+        const brx = lx * cb + lz * sb, brz = -lx * sb + lz * cb;
+        const bvd = ly * CAM_BACK_Y + brz * CAM_BACK_Z;
+        const bpersp = CAM_D / (CAM_D - bvd);
+        const bx = CX + brx * bpersp * ROSE_SCALE;
+        const by = CY - (ly * CAM_UP_Y + brz * CAM_UP_Z) * bpersp * ROSE_SCALE * ROSE_ASPECT;
+        const bcol = Math.floor(bx * invCellW), brow = Math.floor(by * invCellH);
+        if (bcol < 0 || bcol >= COLS || brow < 0 || brow >= ROWS) continue;
+        const birthCell = brow * COLS + bcol;
+        const glyph = sGold[s] ? cellGoldGlyph[birthCell] : cellGlyph[birthCell];
+        if (glyph === 255) continue;
+        const fade = Math.pow(1 - age / DISSOLVE_LIFE, 1.18) * lateFade;
+        if (fade < 0.028) continue;
+        const phase = sPhase[s];
+        const ha = sHashA[s], hb = sHashB[s];
+        const dx = 30 * age * age * (0.82 + 0.36 * hb) + 6.5 * age * Math.sin(age * 2.4 + phase) + 5.0 * (ha - 0.5) * age;
+        const dy = 6 * (Math.cos(birth * 3 + phase) - Math.cos(t * 3 + phase))
+                 + 8.0 * (ha - 0.5) * age * age + 4.5 * age * Math.sin(age * 1.8 + phase * 1.3);
+        const scale = 1.0 - 0.30 * Math.min(1, age / DISSOLVE_LIFE);
+        const sparkle = 1.0 + 0.14 * (1 - age / DISSOLVE_LIFE);
+        let rr, gg, bb;
+        if (sGold[s]) {
+          const k = Math.min(511, Math.max(0, Math.round(sTone[s] * 511))) * 3;
+          rr = GOLD_LUT[k]; gg = GOLD_LUT[k + 1]; bb = GOLD_LUT[k + 2];
+        } else {
+          const k = Math.min(LUT_N - 1, Math.max(0, Math.round(sTone[s] / TONE_MAX * (LUT_N - 1)))) * 3;
+          rr = ROSE_LUT[k]; gg = ROSE_LUT[k + 1]; bb = ROSE_LUT[k + 2];
+        }
+        rr = Math.min(1, rr * 1.12 + 0.035);
+        gg = Math.min(1, gg * 1.18 + 0.035);
+        bb = Math.min(1, bb * 1.14 + 0.035);
+        instCount = pushInst(
+          (bcol + 0.5) * CELL_W + dx, (brow + 0.5) * CELL_H + dy,
+          scale, glyph,
+          Math.min(1, rr * sparkle), Math.min(1, gg * sparkle), Math.min(1, bb * sparkle),
+          fade, instCount
+        );
+      }
+    }
+    lastInstCount = instCount;
+    const timeEnd = performance.now();
+    lastTiming = { geo: timeGeo - timeStart, edge: timeEdge - timeGeo, draw: timeEnd - timeEdge, total: timeEnd - timeStart };
+    return { instCount, seedA, bloom, open, growth, yaw };
+  }
+
+  let cycleT = hasTParam ? fixedT : (reducedFrozen ? 8.0 : 0.0);
+  let ambientT = cycleT;
+  let titleClock = cycleT;
+  let titleDone = cycleT >= 1.98;
+  let paused = staticMode;
+  let frozen = staticMode;
+  let lastNow = 0;
+  let cssW = 1, cssH = 1, baseDpr = 1, quality = 1;
+  let sceneInfo = { instCount: 0, seedA: 0 };
+
+  function updateBokeh(time) {
+    for (let i = 0; i < BOKEH.length; i++) {
+      const b = BOKEH[i];
+      const x = b.x * BASE_W + 25 * Math.sin(time * 0.051 * b.s + b.p) + 8 * Math.sin(time * 0.019 * b.s + b.p * 2.1);
+      const y = b.y * BASE_H + 20 * Math.sin(time * 0.038 * b.s + b.p * 1.6) + 7 * Math.cos(time * 0.072 * b.s + b.p);
+      const rr = b.r * (0.9 + 0.1 * Math.sin(time * 0.061 * b.s + b.p * 0.7));
+      let a = b.a * (0.78 + 0.22 * Math.sin(time * 0.044 * b.s + b.p * 1.9));
+      a = Math.max(0, a);
+      BOKEH_DATA[i * 4] = x; BOKEH_DATA[i * 4 + 1] = y; BOKEH_DATA[i * 4 + 2] = rr; BOKEH_DATA[i * 4 + 3] = a;
+      BOKEH_COL[i * 3] = b.c[0]; BOKEH_COL[i * 3 + 1] = b.c[1]; BOKEH_COL[i * 3 + 2] = b.c[2];
+    }
+  }
+
+  function computeTitleState() {
+    let count = TITLE_CHARS.length;
+    let cursor = false;
+    if (!titleDone) {
+      if (titleClock < 0.4) count = 0;
+      else count = clamp(Math.floor((titleClock - 0.4) / 0.14) + 1, 0, TITLE_CHARS.length);
+      if (titleClock >= 0.4 && titleClock < 1.98) {
+        if (count < TITLE_CHARS.length) cursor = true;
+        else cursor = Math.floor((titleClock - 1.52) / 0.22) % 2 === 0;
+      }
+      if (titleClock >= 1.98) { titleDone = true; cursor = false; }
+    }
+    return { count, cursor };
+  }
+
+  function drawFullscreen() {
+    gl.bindVertexArray(fullVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function render() {
+    const w = canvas.width, h = canvas.height;
+    if (!targets || targets.scene.w !== w || targets.scene.h !== h) rebuildTargets(w, h);
+    const cssScale = Math.min(cssW / BASE_W, cssH / BASE_H);
+    const originX = (cssW - BASE_W * cssScale) * 0.5;
+    const originY = (cssH - BASE_H * cssScale) * 0.5;
+
+    sceneInfo = buildScene(cycleT, ambientT);
+    updateBokeh(ambientT);
+    if (lastInstCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData, 0, lastInstCount * 8);
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.scene.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (lastInstCount > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(pGlyph);
+      gl.uniform2f(uGlyph.uBase, BASE_W, BASE_H);
+      gl.uniform1f(uGlyph.uQuad, QUAD_SIZE);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      gl.uniform1i(uGlyph.uAtlas, 0);
+      gl.bindVertexArray(glyphVAO);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastInstCount);
+      gl.disable(gl.BLEND);
+    }
+
+    gl.useProgram(pBlur);
+    gl.uniform1i(uBlur.uTex, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindVertexArray(fullVAO);
+    const blurPass = (srcTex, dstTarget, stepX, stepY) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dstTarget.fbo);
+      gl.viewport(0, 0, dstTarget.w, dstTarget.h);
+      gl.bindTexture(gl.TEXTURE_2D, srcTex);
+      gl.uniform2f(uBlur.uStep, stepX, stepY);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const qw = targets.q0.w, qh = targets.q0.h;
+    const ew = targets.e0.w, eh = targets.e0.h;
+    blurPass(targets.scene.tex, targets.q0, 0, 0);
+    blurPass(targets.q0.tex, targets.q1, 1 / qw, 0);
+    blurPass(targets.q1.tex, targets.q0, 0, 1 / qh);
+    blurPass(targets.q0.tex, targets.e0, 0, 0);
+    blurPass(targets.e0.tex, targets.e1, 1 / ew, 0);
+    blurPass(targets.e1.tex, targets.e0, 0, 1 / eh);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(pFinal);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, targets.scene.tex); gl.uniform1i(uFinal.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, targets.q0.tex); gl.uniform1i(uFinal.uBloomQ, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, targets.e0.tex); gl.uniform1i(uFinal.uBloomE, 2);
+    gl.uniform2f(uFinal.uRes, w, h);
+    gl.uniform2f(uFinal.uCssRes, cssW, cssH);
+    gl.uniform2f(uFinal.uOriginCss, originX, originY);
+    gl.uniform1f(uFinal.uScaleCss, cssScale);
+    gl.uniform2f(uFinal.uBase, BASE_W, BASE_H);
+    gl.uniform4fv(uFinal.uBoke, BOKEH_DATA);
+    gl.uniform3fv(uFinal.uBokeCol, BOKEH_COL);
+    gl.uniform2f(uFinal.uSeedPos, CX, CY - 5);
+    gl.uniform1f(uFinal.uSeedA, sceneInfo.seedA || 0);
+    drawFullscreen();
+
+    const ts = computeTitleState();
+    if (ts.count > 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(pTitle);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, titleTex);
+      gl.uniform1i(uTitle.uTex, 0);
+      gl.uniform4f(uTitle.uRect, titleMeta.rectX, titleMeta.y0, titleMeta.logicalW, titleMeta.h);
+      const cursorX = titleMeta.rectX + titleMeta.pad + titleMeta.prefixW[ts.count] + titleMeta.spacing * ts.count + 1.2;
+      gl.uniform4f(uTitle.uCursor, cursorX, titleMeta.y0 + titleMeta.baseline - 19.0, 1.6, 22.0);
+      gl.uniform2f(uTitle.uCssRes, cssW, cssH);
+      gl.uniform2f(uTitle.uOriginCss, originX, originY);
+      gl.uniform1f(uTitle.uScaleCss, cssScale);
+      gl.uniform1f(uTitle.uCursorOn, ts.cursor ? 1.0 : 0.0);
+      const uMax = ts.count >= TITLE_CHARS.length ? 1.0
+        : (titleMeta.pad + titleMeta.prefixW[ts.count] + titleMeta.spacing * Math.max(0, ts.count - 1) + titleMeta.spacing * 0.5) / titleMeta.logicalW;
+      gl.uniform1f(uTitle.uUmax, uMax);
+      gl.uniform3f(uTitle.uColor, 0.88, 0.735, 0.765);
+      gl.uniform1f(uTitle.uOpacity, 0.97);
+      drawFullscreen();
+      gl.disable(gl.BLEND);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  const MAX_PIXELS = 3.2e6;
+  let debugFrames = 0, debugTime = 0, debugLast = 0;
+  let perfAccum = 0, perfFrames = 0, goodStreak = 0;
+
+  function applySize(forceTargets) {
+    cssW = Math.max(1, window.innerWidth);
+    cssH = Math.max(1, window.innerHeight);
+    const deviceDpr = window.devicePixelRatio || 1;
+    baseDpr = Math.min(deviceDpr, 2, Math.sqrt(MAX_PIXELS / (cssW * cssH)));
+    const w = Math.max(2, Math.round(cssW * baseDpr * quality));
+    const h = Math.max(2, Math.round(cssH * baseDpr * quality));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (forceTargets || !targets || targets.scene.w !== w || targets.scene.h !== h) rebuildTargets(w, h);
+  }
+
+  function updateDebug(rawDt, now) {
+    if (!debugOn) return;
+    debugFrames++; debugTime += rawDt;
+    if (now - debugLast > 450) {
+      const fps = debugTime > 0 ? debugFrames / debugTime : 0;
+      const mode = frozen ? ' · static' : (paused ? ' · paused' : '');
+      debugEl.textContent = `${fps.toFixed(0)} fps · t ${cycleT.toFixed(2)} · q ${quality.toFixed(2)} · ${lastInstCount} glyphs${mode}`;
+      debugFrames = 0; debugTime = 0; debugLast = now;
+    }
+  }
+
+  function adapt(rawDt) {
+    if (frozen || paused) return;
+    perfAccum += rawDt;
+    perfFrames++;
+    if (perfFrames < 42) return;
+    const avg = perfAccum / perfFrames;
+    perfAccum = 0; perfFrames = 0;
+    if (avg > 0.0212 && quality > 0.58) {
+      quality = Math.max(0.58, quality * 0.86);
+      goodStreak = 0;
+      applySize(true);
+    } else if (avg < 0.0178 && quality < 1.0) {
+      goodStreak++;
+      if (goodStreak >= 3) {
+        quality = Math.min(1.0, quality * 1.06);
+        goodStreak = 0;
+        applySize(true);
+      }
+    } else {
+      goodStreak = 0;
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!lastNow) lastNow = now;
+    let rawDt = (now - lastNow) / 1000;
+    lastNow = now;
+    if (!(rawDt > 0)) rawDt = 1 / 60;
+    const measuredDt = Math.min(rawDt, 0.2);
+
+    if (!paused && !frozen) {
+      const dt = Math.min(rawDt, 0.05);
+      cycleT = (cycleT + dt) % CYCLE;
+      ambientT += dt;
+      if (!titleDone) {
+        titleClock += dt;
+        if (titleClock >= 1.98) { titleDone = true; titleClock = 1.98; }
+      }
+      adapt(measuredDt);
+    }
+    updateDebug(measuredDt, now);
+    render();
+  }
+
+  function onKeyDown(ev) {
+    if (ev.code === 'Space' || ev.key === ' ') {
+      ev.preventDefault();
+      if (reducedFrozen) return;
+      if (frozen) {
+        frozen = false; paused = false; lastNow = 0;
+      } else {
+        paused = !paused; lastNow = 0;
+      }
+    } else if (ev.key === 'r' || ev.key === 'R' || ev.key === 'к' || ev.key === 'К') {
+      ev.preventDefault();
+      frozen = false; paused = false; reducedFrozen = false;
+      cycleT = 0;
+      titleDone = true; titleClock = 1.98;
+      lastNow = 0;
+    }
+  }
+
+  function onResize() {
+    applySize(false);
+  }
+
+  function start() {
+    try {
+      initGL();
+      applySize(true);
+      window.addEventListener('keydown', onKeyDown, { passive: false });
+      window.addEventListener('resize', onResize, { passive: true });
+      window.visualViewport && window.visualViewport.addEventListener('resize', onResize, { passive: true });
+      document.addEventListener('visibilitychange', () => { lastNow = 0; });
+      canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); });
+      canvas.addEventListener('webglcontextrestored', () => { location.reload(); });
+      motionQuery.addEventListener && motionQuery.addEventListener('change', e => {
+        if (e.matches && !hasTParam) {
+          reducedFrozen = true; frozen = true; paused = true;
+          cycleT = 8.0; ambientT = 8.0; titleDone = true; titleClock = 1.98;
+        } else if (!e.matches && reducedFrozen) {
+          reducedFrozen = false; frozen = false; paused = false; lastNow = 0;
+        }
+      });
+      lastNow = 0;
+      if (debugOn) {
+        window.__roseDebug = () => ({
+          cycleT, ambientT, paused, frozen, quality, lastInstCount, lastSid,
+          titleDone, titleClock, reducedFrozen,
+          timing: lastTiming,
+          bloom: lastBloom, open: lastOpen, growth: lastGrowth, yaw: lastYaw,
+          bounds: boundsInfo, canvasW: canvas.width, canvasH: canvas.height,
+          cssW, cssH, baseDpr
+        });
+      }
+      requestAnimationFrame(frame);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { makeTitleTexture(); start(); }, () => { makeTitleTexture(); start(); });
+  } else {
+    makeTitleTexture();
+    start();
+  }
+})();
+</script>
+</body>
+</html>

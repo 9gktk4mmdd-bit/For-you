@@ -1,0 +1,12 @@
+{
+  "name": "flower-garden-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node bot.mjs",
+    "check": "node bot.mjs --check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
