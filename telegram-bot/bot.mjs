@@ -3,10 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns';
 import { fileURLToPath } from 'node:url';
-import {
-  FLOWERS, BY_ID, WELCOME_TEXT, HELP_TEXT,
-  findFlowerByText, flowerKeyboard, randomFlowerId
-} from './catalog.mjs';
+import { FLOWERS, WELCOME_TEXT, HELP_TEXT } from './catalog.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MEDIA_DIR = path.join(HERE, 'media');
@@ -54,8 +51,7 @@ if (API_IP) {
 
 const COMMANDS = [
   { command: 'start', description: 'Открыть сад' },
-  ...(PUBLIC_BASE ? [{ command: 'app', description: 'Открыть сад в приложении' }] : []),
-  { command: 'random', description: 'Случайный цветок' },
+  ...(PUBLIC_BASE ? [{ command: 'app', description: 'Открыть приложение' }] : []),
   { command: 'help', description: 'Как пользоваться ботом' }
 ];
 
@@ -139,30 +135,13 @@ function isPrivateChat(chatId) {
   return Number(chatId) > 0;
 }
 
-function menuKeyboard(activeId, webApp = true) {
-  const keyboard = flowerKeyboard(activeId);
-  if (PUBLIC_BASE) {
-    const flower = activeId ? BY_ID.get(activeId) : null;
-    const url = flower
-      ? `${PUBLIC_BASE}/${flower.page}`
-      : `${PUBLIC_BASE}/garden/index.html`;
-    const button = {
-      text: flower ? '↗ Открыть интерактив' : '↗ Открыть сад'
-    };
-    if (webApp) button.web_app = { url };
-    else button.url = url;
-    keyboard.inline_keyboard.push([button]);
-  }
-  return keyboard;
-}
-
-function appKeyboard() {
-  const rows = FLOWERS.map(flower => [{
-    text: `${flower.emoji} ${flower.label}`,
-    web_app: { url: `${PUBLIC_BASE}/${flower.page}` }
-  }]);
-  rows.push([{ text: '🌿 Весь сад', web_app: { url: `${PUBLIC_BASE}/garden/index.html` } }]);
-  return { inline_keyboard: rows };
+function menuKeyboard(webApp = true) {
+  if (!PUBLIC_BASE) return null;
+  const url = `${PUBLIC_BASE}/garden/index.html`;
+  const button = { text: 'Открыть приложение' };
+  if (webApp) button.web_app = { url };
+  else button.url = url;
+  return { inline_keyboard: [[button]] };
 }
 
 async function sendText(chatId, text, keyboard = null) {
@@ -188,80 +167,24 @@ async function sendMenu(chatId) {
       photo: fileFromBuffer(image, 'menu.png', 'image/png'),
       caption: WELCOME_TEXT,
       parse_mode: 'HTML',
-      reply_markup: menuKeyboard(null, webApp)
+      reply_markup: menuKeyboard(webApp)
     });
   } catch (err) {
     console.error('sendPhoto:', err.message);
-    await sendText(chatId, WELCOME_TEXT, menuKeyboard(null, webApp));
+    await sendText(chatId, WELCOME_TEXT, menuKeyboard(webApp));
   }
 }
 
 async function sendApp(chatId) {
   if (!PUBLIC_BASE) {
-    await sendText(chatId, 'Мини-приложение ещё не подключено: нужен HTTPS-адрес сайта.', menuKeyboard(null, isPrivateChat(chatId)));
+    await sendText(chatId, 'Приложение ещё не подключено: нужен HTTPS-адрес сайта.');
     return;
   }
   if (!isPrivateChat(chatId)) {
     await sendText(chatId, 'Приложение открывается в личном чате с ботом.');
     return;
   }
-  await sendText(chatId,
-    '<b>Сад в приложении</b>\n\n' +
-    'Открой цветок в Telegram Mini App — там он растёт, качается и отвечает на твой темп.\n\n' +
-    'Выбери цветок:', appKeyboard());
-}
-
-async function uploadFlower(chatId, flower, caption, keyboard) {
-  const buffer = await fs.promises.readFile(path.join(MEDIA_DIR, flower.file));
-  return apiCall('sendAnimation', {
-    chat_id: chatId,
-    animation: fileFromBuffer(buffer, flower.file, 'video/mp4'),
-    caption,
-    parse_mode: 'HTML',
-    reply_markup: keyboard
-  });
-}
-
-async function sendFlower(chatId, flowerId) {
-  const flower = BY_ID.get(flowerId);
-  if (!flower) return;
-  try {
-    await apiCall('sendChatAction', { chat_id: chatId, action: 'upload_video' });
-  } catch {}
-  const caption =
-    `<b>${flower.emoji} ${flower.label}</b>\n${flower.blurb}\n\n` +
-    `<i>Цикл · ${flower.cycle} с · анимация повторяется.</i>`;
-  const keyboard = menuKeyboard(flower.id, isPrivateChat(chatId));
-  const cachedId = state.fileIds[flower.id];
-  let sent;
-  if (cachedId) {
-    try {
-      sent = await apiCall('sendAnimation', {
-        chat_id: chatId, animation: cachedId, caption, parse_mode: 'HTML', reply_markup: keyboard
-      });
-    } catch (err) {
-      console.error('sendAnimation по кешу:', err.message);
-      delete state.fileIds[flower.id];
-      saveState();
-    }
-  }
-  if (!sent) sent = await uploadFlower(chatId, flower, caption, keyboard);
-  const fileId = sent?.animation?.file_id || sent?.document?.file_id;
-  if (fileId) {
-    state.fileIds[flower.id] = fileId;
-    saveState();
-  }
-}
-
-let lastRandomId = null;
-
-function pickRandom() {
-  lastRandomId = randomFlowerId(lastRandomId);
-  return lastRandomId;
-}
-
-async function unknownText(chatId) {
-  await sendText(chatId, 'Не нашёл такой цветок. Выбери один из пяти:', menuKeyboard(null, isPrivateChat(chatId)));
+  await sendText(chatId, '<b>Сад</b>\n\nОткрой приложение:', menuKeyboard(true));
 }
 
 async function handleMessage(message) {
@@ -272,38 +195,35 @@ async function handleMessage(message) {
     const command = text.slice(1).split(/[\s@]/)[0].toLowerCase();
     if (command === 'start' || command === 'menu' || command === 'garden' || command === 'flowers') {
       await sendMenu(chatId);
-    } else if (command === 'random') {
-      await sendFlower(chatId, pickRandom());
     } else if (command === 'app') {
       await sendApp(chatId);
     } else if (command === 'help') {
-      await sendText(chatId, HELP_TEXT, menuKeyboard(null, isPrivateChat(chatId)));
+      await sendText(chatId, HELP_TEXT, menuKeyboard(isPrivateChat(chatId)));
     } else {
-      await sendText(chatId, 'Не знаю такую команду. Набери /help — покажу, что умею.', menuKeyboard(null, isPrivateChat(chatId)));
+      await sendText(chatId, 'Не знаю такую команду. Набери /help — покажу, что умею.', menuKeyboard(isPrivateChat(chatId)));
     }
     return;
   }
-  const flower = findFlowerByText(text);
-  if (flower) await sendFlower(chatId, flower.id);
-  else await unknownText(chatId);
+  await sendApp(chatId);
 }
 
 async function handleCallback(callback) {
-  const data = String(callback?.data || '');
-  if (!data.startsWith('flower:')) {
-    await answerCallback(callback.id, 'Выбери цветок на кнопках 🌱');
-    return;
+  const message = callback?.message;
+  const chatId = message?.chat?.id;
+  const messageId = message?.message_id;
+  await answerCallback(callback.id, 'Меню обновлено — открой приложение');
+  let edited = false;
+  if (chatId && messageId && isPrivateChat(chatId)) {
+    try {
+      await apiCall('editMessageReplyMarkup', {
+        chat_id: chatId, message_id: messageId, reply_markup: menuKeyboard(true)
+      });
+      edited = true;
+    } catch (err) {
+      console.error('editMessageReplyMarkup:', err.message);
+    }
   }
-  const requested = data.slice('flower:'.length);
-  const chosenId = requested === 'random' ? pickRandom() : requested;
-  const flower = BY_ID.get(chosenId);
-  const chatId = callback?.message?.chat?.id;
-  if (!flower || !chatId) {
-    await answerCallback(callback.id, 'Не получилось открыть цветок');
-    return;
-  }
-  await answerCallback(callback.id, `Раскрываю: ${flower.label.toLowerCase()}…`);
-  await sendFlower(chatId, flower.id);
+  if (!edited && chatId) await sendApp(chatId);
 }
 
 async function handleUpdate(update) {
