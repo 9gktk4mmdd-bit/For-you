@@ -292,6 +292,7 @@
     uniform vec3 uBokeCol[10];
     uniform vec2 uSeedPos;
     uniform float uSeedA;
+    uniform float uBloomK;
     out vec4 outColor;
 
     float hash12(vec2 p) {
@@ -338,7 +339,7 @@
       vec3 bq = texture(uBloomQ, suv).rgb * inside;
       vec3 be = texture(uBloomE, suv).rgb * inside;
       col = col * (1.0 - sc.a) + sc.rgb;
-      col += (bq * 0.72 + be * 0.42) * 0.74;
+      col += (bq * 0.72 + be * 0.42) * 0.74 * uBloomK;
 
       float outside = max(max(-lx.x, lx.x - uBase.x), max(-lx.y, lx.y - uBase.y));
       float fieldMix = smoothstep(0.0, 42.0, outside);
@@ -551,7 +552,7 @@
     pFinal = program(VS_FULL, FS_FINAL);
     uFinal = uniforms(pFinal, [
       'uScene', 'uBloomQ', 'uBloomE', 'uRes', 'uCssRes', 'uOriginCss', 'uScaleCss',
-      'uBase', 'uBoke', 'uBokeCol', 'uSeedPos', 'uSeedA'
+      'uBase', 'uBoke', 'uBokeCol', 'uSeedPos', 'uSeedA', 'uBloomK'
     ]);
     pTitle = program(VS_FULL, FS_TITLE);
     uTitle = uniforms(pTitle, [
@@ -1161,6 +1162,7 @@
     gl.uniform3fv(uFinal.uBokeCol, BOKEH_COL);
     gl.uniform2f(uFinal.uSeedPos, CX, CY - 5);
     gl.uniform1f(uFinal.uSeedA, sceneInfo.seedA || 0);
+    gl.uniform1f(uFinal.uBloomK, cssW < 640 ? 0.62 : 1);
     drawFullscreen();
 
     const ts = computeTitleState();
@@ -1197,7 +1199,7 @@
     cssW = Math.max(1, window.innerWidth);
     cssH = Math.max(1, window.innerHeight);
     const deviceDpr = window.devicePixelRatio || 1;
-    baseDpr = Math.min(deviceDpr, 2, Math.sqrt(MAX_PIXELS / (cssW * cssH)));
+    baseDpr = Math.min(deviceDpr, 3, Math.sqrt(MAX_PIXELS / (cssW * cssH)));
     const w = Math.max(2, Math.round(cssW * baseDpr * quality));
     const h = Math.max(2, Math.round(cssH * baseDpr * quality));
     if (canvas.width !== w || canvas.height !== h) {

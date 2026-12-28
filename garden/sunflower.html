@@ -892,7 +892,7 @@
       gl.uniform2f(uFinal.uBgCenter, BG_CENTER[0], BG_CENTER[1]);
       gl.uniform2f(uFinal.uBgRadius, BG_RADIUS[0], BG_RADIUS[1]);
       gl.uniform1f(uFinal.uVignette, BG_VIGNETTE);
-      gl.uniform1f(uFinal.uBloomStrength, BLOOM_STRENGTH);
+      gl.uniform1f(uFinal.uBloomStrength, BLOOM_STRENGTH * (cssW < 640 ? 0.62 : 1));
       gl.uniform4fv(uFinal.uBoke, BOKEH_DATA);
       gl.uniform3fv(uFinal.uBokeCol, BOKEH_COL);
       const sp = info.seedPos || conf.seedPos || [288, 500];
@@ -933,7 +933,7 @@
       cssW = Math.max(1, window.innerWidth);
       cssH = Math.max(1, window.innerHeight);
       const deviceDpr = window.devicePixelRatio || 1;
-      baseDpr = Math.min(deviceDpr, 2, Math.sqrt(MAX_PIXELS / (cssW * cssH)));
+      baseDpr = Math.min(deviceDpr, 3, Math.sqrt(MAX_PIXELS / (cssW * cssH)));
       const w = Math.max(2, Math.round(cssW * baseDpr * quality));
       const h = Math.max(2, Math.round(cssH * baseDpr * quality));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
