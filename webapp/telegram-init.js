@@ -3,31 +3,17 @@
   var inside = !!(tg && (tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user)));
   var path = location.pathname;
   var hub = /\/garden\/(index\.html)?$/.test(path);
-
-  function putVar(name, value) {
-    var root = document.documentElement;
-    if (value) root.style.setProperty(name, value);
-    else root.style.removeProperty(name);
-  }
+  var chrome = { light: '#f3efe5', dark: '#0b0b0c' };
 
   function applyHubTheme() {
     if (!hub) return;
-    var root = document.documentElement;
-    var p = inside && tg.themeParams ? tg.themeParams : {};
     var mode = inside ? (tg.colorScheme === 'dark' ? 'dark' : 'light')
       : ((new Date().getHours() >= 19 || new Date().getHours() < 7) ? 'dark' : 'light');
-    root.setAttribute('data-theme', mode);
-    putVar('--bg', p.secondary_bg_color || p.bg_color || '');
-    putVar('--card', p.section_bg_color || p.bg_color || '');
-    putVar('--text', p.text_color || '');
-    putVar('--hint', p.hint_color || '');
-    putVar('--accent', p.accent_text_color || p.link_color || p.button_color || '');
-    putVar('--separator', p.section_separator_color || '');
-    var bg = p.secondary_bg_color || p.bg_color || (mode === 'dark' ? '#181818' : '#efeff4');
+    document.documentElement.setAttribute('data-theme', mode);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', bg);
+    if (meta) meta.setAttribute('content', chrome[mode]);
     if (inside) {
-      try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); } catch (e) {}
+      try { tg.setHeaderColor(chrome[mode]); tg.setBackgroundColor(chrome[mode]); } catch (e) {}
     }
   }
 
