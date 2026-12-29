@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070309">
+<meta name="theme-color" content="#0b0b0c">
 <title>для тебя:</title>
 <style>
   :root { color-scheme: dark; }
@@ -13,7 +13,7 @@
     height: 100%;
     margin: 0;
     overflow: hidden;
-    background: #060308;
+    background: #0b0b0c;
   }
   body {
     position: fixed;
@@ -27,7 +27,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    background: #060308;
+    background: #0b0b0c;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -308,22 +308,8 @@
       vec2 css = screenUv * uCssRes;
       vec2 lx = (css - uOriginCss) / uScaleCss;
 
-      vec2 c = (lx - vec2(288.0, 488.0)) / vec2(300.0, 530.0);
-      float r = length(c);
-      vec3 col = mix(vec3(0.310, 0.100, 0.195), vec3(0.260, 0.082, 0.165), smoothstep(0.0, 0.30, r));
-      col = mix(col, vec3(0.190, 0.060, 0.125), smoothstep(0.28, 0.58, r));
-      col = mix(col, vec3(0.075, 0.026, 0.055), smoothstep(0.56, 0.84, r));
-      col = mix(col, vec3(0.027, 0.012, 0.031), smoothstep(0.82, 1.04, r));
-      col *= 1.0 - 0.10 * smoothstep(0.62, 1.12, r);
-
-      for (int i = 0; i < 10; i++) {
-        vec2 d = lx - uBoke[i].xy;
-        float rr = uBoke[i].z;
-        float d2 = dot(d, d);
-        float light = exp(-d2 / (2.0 * rr * rr));
-        float halo = exp(-d2 / (2.0 * rr * rr * 5.5));
-        col += uBokeCol[i] * uBoke[i].w * (light + halo * 0.15);
-      }
+      vec3 col = vec3(0.043, 0.043, 0.047);
+      col *= 1.0 - 0.48 * smoothstep(0.78, 1.04, lx.y / uBase.y);
 
       vec2 ds = lx - uSeedPos;
       float sd = dot(ds, ds);
@@ -343,7 +329,7 @@
 
       float outside = max(max(-lx.x, lx.x - uBase.x), max(-lx.y, lx.y - uBase.y));
       float fieldMix = smoothstep(0.0, 42.0, outside);
-      col = mix(col, vec3(0.020, 0.012, 0.031), fieldMix);
+      col = mix(col, vec3(0.043, 0.043, 0.047), fieldMix);
 
       float grain = hash12(gl_FragCoord.xy * 1.37 + vec2(3.1, 7.7)) - 0.5;
       col += grain * 0.018;

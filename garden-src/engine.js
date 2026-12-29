@@ -195,22 +195,8 @@
         vec2 css = screenUv * uCssRes;
         vec2 lx = (css - uOriginCss) / uScaleCss;
 
-        vec2 c = (lx - uBgCenter) / uBgRadius;
-        float r = length(c);
-        vec3 col = mix(uBg[0], uBg[1], smoothstep(0.0, 0.30, r));
-        col = mix(col, uBg[2], smoothstep(0.28, 0.58, r));
-        col = mix(col, uBg[3], smoothstep(0.56, 0.84, r));
-        col = mix(col, uBg[4], smoothstep(0.82, 1.04, r));
-        col *= 1.0 - uVignette * smoothstep(0.62, 1.12, r);
-
-        for (int i = 0; i < 10; i++) {
-          vec2 d = lx - uBoke[i].xy;
-          float rr = uBoke[i].z;
-          float d2 = dot(d, d);
-          float light = exp(-d2 / (2.0 * rr * rr));
-          float halo = exp(-d2 / (2.0 * rr * rr * 5.5));
-          col += uBokeCol[i] * uBoke[i].w * (light + halo * 0.15);
-        }
+        vec3 col = vec3(0.043, 0.043, 0.047);
+        col *= 1.0 - 0.48 * smoothstep(0.78, 1.04, lx.y / uBase.y);
 
         vec2 ds = lx - uSeedPos;
         float sd = dot(ds, ds);
@@ -229,7 +215,7 @@
         col += (bq * 0.72 + be * 0.42) * uBloomStrength;
 
         float outside = max(max(-lx.x, lx.x - uBase.x), max(-lx.y, lx.y - uBase.y));
-        col = mix(col, uField, smoothstep(0.0, 42.0, outside));
+        col = mix(col, vec3(0.043, 0.043, 0.047), smoothstep(0.0, 42.0, outside));
 
         col += (hash12(gl_FragCoord.xy * 1.37 + vec2(3.1, 7.7)) - 0.5) * 0.018;
         col += (bayer4(gl_FragCoord.xy) - 0.5) / 255.0;

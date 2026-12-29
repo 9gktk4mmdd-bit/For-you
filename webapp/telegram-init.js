@@ -20,7 +20,7 @@
   }
 
   if (!inside) return;
-  try { tg.setHeaderColor('#07060c'); tg.setBackgroundColor('#07060c'); } catch (e) {}
+  try { tg.setHeaderColor('#0b0b0c'); tg.setBackgroundColor('#0b0b0c'); } catch (e) {}
   var back = path.indexOf('/garden/') !== -1 ? 'index.html' : 'garden/index.html';
   try {
     if (!tg.BackButton) return;

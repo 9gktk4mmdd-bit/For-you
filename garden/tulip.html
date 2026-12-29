@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#060509">
+<meta name="theme-color" content="#0b0b0c">
 <meta name="description" content="Процедурный ASCII-букет тюльпанов: пять стеблей с широкими листьями, чашечки цветков раскрываются, качаются и рассыпаются в тёплую пыль.">
 <title>для тебя: тюльпаны</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #050408; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #0b0b0c; }
   body { position: fixed; inset: 0; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
   #scene {
     position: absolute; inset: 0; display: block; width: 100%; height: 100%;
-    background: #050408; touch-action: none; user-select: none; -webkit-user-select: none;
+    background: #0b0b0c; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   #debug {
     display: none; position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left));
@@ -243,22 +243,8 @@
         vec2 css = screenUv * uCssRes;
         vec2 lx = (css - uOriginCss) / uScaleCss;
 
-        vec2 c = (lx - uBgCenter) / uBgRadius;
-        float r = length(c);
-        vec3 col = mix(uBg[0], uBg[1], smoothstep(0.0, 0.30, r));
-        col = mix(col, uBg[2], smoothstep(0.28, 0.58, r));
-        col = mix(col, uBg[3], smoothstep(0.56, 0.84, r));
-        col = mix(col, uBg[4], smoothstep(0.82, 1.04, r));
-        col *= 1.0 - uVignette * smoothstep(0.62, 1.12, r);
-
-        for (int i = 0; i < 10; i++) {
-          vec2 d = lx - uBoke[i].xy;
-          float rr = uBoke[i].z;
-          float d2 = dot(d, d);
-          float light = exp(-d2 / (2.0 * rr * rr));
-          float halo = exp(-d2 / (2.0 * rr * rr * 5.5));
-          col += uBokeCol[i] * uBoke[i].w * (light + halo * 0.15);
-        }
+        vec3 col = vec3(0.043, 0.043, 0.047);
+        col *= 1.0 - 0.48 * smoothstep(0.78, 1.04, lx.y / uBase.y);
 
         vec2 ds = lx - uSeedPos;
         float sd = dot(ds, ds);
@@ -277,7 +263,7 @@
         col += (bq * 0.72 + be * 0.42) * uBloomStrength;
 
         float outside = max(max(-lx.x, lx.x - uBase.x), max(-lx.y, lx.y - uBase.y));
-        col = mix(col, uField, smoothstep(0.0, 42.0, outside));
+        col = mix(col, vec3(0.043, 0.043, 0.047), smoothstep(0.0, 42.0, outside));
 
         col += (hash12(gl_FragCoord.xy * 1.37 + vec2(3.1, 7.7)) - 0.5) * 0.018;
         col += (bayer4(gl_FragCoord.xy) - 0.5) / 255.0;
