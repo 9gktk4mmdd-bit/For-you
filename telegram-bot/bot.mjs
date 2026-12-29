@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { FLOWERS, WELCOME_TEXT, HELP_TEXT } from './catalog.mjs';
 
@@ -39,6 +40,7 @@ const MENU_IMAGE = path.join(MEDIA_DIR, 'menu.png');
 const API_IP = String(process.env.TELEGRAM_API_IP || '').trim();
 
 if (API_IP) {
+  net.setDefaultAutoSelectFamily(false);
   const apiHost = new URL(API_BASE).hostname;
   const originalLookup = dns.lookup;
   dns.lookup = function (hostname, options, callback) {
@@ -48,6 +50,9 @@ if (API_IP) {
     else callback(null, API_IP, 4);
   };
 }
+
+process.on('uncaughtException', err => console.error('uncaughtException:', err && err.stack ? err.stack : err));
+process.on('unhandledRejection', err => console.error('unhandledRejection:', err && err.stack ? err.stack : err));
 
 const COMMANDS = [
   { command: 'start', description: 'Открыть сад' },
