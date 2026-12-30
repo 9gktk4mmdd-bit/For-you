@@ -67,7 +67,7 @@
   }
   #error[hidden] { display: none; }
   .verse {
-    position: fixed; z-index: 2; left: 50%; bottom: max(20px, env(safe-area-inset-bottom));
+    position: fixed; z-index: 2; left: 50%; bottom: max(42px, env(safe-area-inset-bottom));
     width: min(90vw, 560px); margin: 0; transform: translateX(-50%);
     text-align: center; color: rgba(248, 238, 229, .9);
     font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
@@ -82,7 +82,7 @@
   }
   .verse span { display: block; }
   @media (max-height: 700px) {
-    .verse { bottom: max(12px, env(safe-area-inset-bottom)); font-size: clamp(14px, 4.15vh, 16px); line-height: 1.24; }
+    .verse { bottom: max(28px, env(safe-area-inset-bottom)); font-size: clamp(14px, 4.15vh, 16px); line-height: 1.24; }
     .verse::before { margin-bottom: .4em; }
   }
   .sr-only {
